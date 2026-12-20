@@ -27,4 +27,8 @@ Editions reach Leo's Feed app through Feedbin, by RSS. There is no Matter step a
 
 ## Daily run
 
-`scripts/run_daily.sh` runs the whole job on the Mac Mini. Gemini 4 Argon (via `agy`) writes the edition from `scripts/daily_prompt.md`. The script then runs the check (sending any errors back to Gemini, for up to two fix rounds), rebuilds `feed.xml`, commits and pushes. launchd runs it at 04:00 London time. The log is in `~/Library/Logs/thefold-daily.log`.
+Codex runs the daily task on the Mac Mini at **04:00 Europe/London**. Use the named timezone so the run stays at 04:00 through daylight saving changes. The scheduled task runs `scripts/run_daily.sh` from the production checkout on `main` and reports its output and exit status in the Codex run. Disable the former launchd job when activating the Codex schedule to avoid duplicate runs.
+
+The script requires a clean tracked checkout and a signed-in Google OAuth session in `agy`. It pins Gemini 4 Neon High (`gemini-4-neon-high`), excludes inherited API and cloud billing credentials, and disables credit spending for the turn. A model mismatch, authentication failure, or failed turn, including exhausted included usage, stops the run before publication.
+
+Gemini writes the edition from `scripts/daily_prompt.md` in sandboxed accept-edits mode with a 2,400-second timeout. The script validates the HTML and scheduled edition date. Each of the two allowed repair attempts starts a fresh session with the date, edition paths and errors, using a 1,200-second timeout. A failed run may leave draft files in the checkout for review. Once validation passes, the script rebuilds and validates the feed, commits the three publication files together and pushes to `origin/main`.
