@@ -88,6 +88,13 @@ if [ -e "$ARCHIVE" ] || [ -L "$ARCHIVE" ]; then
 fi
 BASE_HEAD="$(git rev-parse HEAD)" || fail "read HEAD"
 
+DIGEST="$(mktemp .fold-sources.XXXXXXXX)" || fail "create source digest"
+trap 'unlink "$DIGEST"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+python3 scripts/prefetch_feeds.py feeds.json "$DIGEST" || fail "prefetch feeds"
+
 LOGIN="$(agy_oauth login --status 2>&1)" || fail "Google OAuth sign-in required"
 [[ "$LOGIN" == *"Google OAuth)"* ]] || fail "Google OAuth sign-in required"
 
@@ -95,13 +102,15 @@ SELECTED_MODEL="$(agy_oauth --model "$MODEL" --settings "$AGY_SETTINGS" \
   --print-timeout 30s -p="/model")" || fail "could not verify agy model"
 [ "${SELECTED_MODEL%%$'\t'*}" = "$MODEL" ] || fail "agy did not select $MODEL"
 
-mkdir -p "archive/$YEAR" || fail "create archive directory"
-PROMPT="$(sed -e "s/{{DATE}}/$DATE/g" -e "s/{{YEAR}}/$YEAR/g" -e "s/{{MMDD}}/$MMDD/g" scripts/daily_prompt.md)" ||
+PROMPT="$(sed -e "s/{{DATE}}/$DATE/g" -e "s/{{YEAR}}/$YEAR/g" -e "s/{{MMDD}}/$MMDD/g" \
+  -e "s/{{SOURCE_DIGEST}}/$DIGEST/g" scripts/daily_prompt.md)" ||
   fail "read editorial prompt"
 run_edition_turn 2400s "$PROMPT"
 
+mkdir -p "archive/$YEAR" || fail "create archive directory"
 for round in 1 2 3; do
-  if [ -f index.html ] && [ -f "$ARCHIVE" ]; then
+  if [ -f index.html ] && [ ! -L index.html ]; then
+    [ ! -L "$ARCHIVE" ] && [ ! -d "$ARCHIVE" ] || fail "unexpected archive path"
     cp index.html "$ARCHIVE" || fail "copy edition to archive"
     CHECK="$(python3 scripts/check_edition.py index.html 2>&1)"
     CHECK_STATUS=$?
@@ -116,19 +125,20 @@ $MASTHEAD_CHECK"
       CHECK_STATUS=1
     fi
     echo "$CHECK"
-    [ "$CHECK_STATUS" -ne 0 ] || break
+    if [ "$CHECK_STATUS" -eq 0 ] && { [ "$round" = 3 ] || [[ "$CHECK" != *$'\nWARNING '* ]]; }; then
+      break
+    fi
   else
-    CHECK="ERROR   Both index.html and $ARCHIVE must exist."
+    CHECK="ERROR   index.html must exist as a regular file."
     echo "$CHECK"
   fi
 
   [ "$round" != 3 ] || fail "edition still has errors after two repairs"
-  run_edition_turn 1200s "Repair The Fold edition for $DATE (Europe/London) in this checkout.
-Inspect the existing index.html and $ARCHIVE, and recreate a missing copy if needed.
-Follow scripts/daily_prompt.md, EDITORIAL_STYLE.md, AUTOMATION.md and TEMPLATE.html.
-Fix the errors below. Write identical HTML to index.html and $ARCHIVE, then run
-python3 scripts/check_edition.py index.html. Edit only those two edition files and
-do not run git. Finish with the checker's final summary line.
+  run_edition_turn 1200s "$PROMPT
+
+This is a repair turn. Read the current index.html if it exists. Fix every error
+below and review each warning. Rewrite the flagged text unless the warning is a
+false positive. The wrapper will rerun the checks.
 
 $CHECK"
 done
@@ -136,7 +146,7 @@ done
 [ "$(git symbolic-ref --quiet --short HEAD)" = main ] &&
   [ "$(git rev-parse HEAD)" = "$BASE_HEAD" ] || fail "checkout changed during generation"
 git diff --cached --quiet || fail "unexpected staged changes"
-git diff --quiet -- . ':(exclude)index.html' ":(exclude)$ARCHIVE" || fail "unexpected tracked edits"
+git diff --quiet -- . ':(exclude)index.html' || fail "unexpected tracked edits"
 python3 scripts/build_feed.py || fail "build_feed"
 xmllint --noout feed.xml || fail "feed.xml is not well-formed"
 

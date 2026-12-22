@@ -29,7 +29,7 @@
     {
       "name": "BBC World",
       "category": "world",
-      "url": "http://newsrss.bbc.co.uk/rss/newsonline_world_edition/front_page/rss.xml"
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
     },
     {
       "name": "Folha Poder",
@@ -64,7 +64,7 @@
     {
       "name": "IGN Games",
       "category": "gaming",
-      "url": "http://feeds.ign.com/ign/games-all"
+      "url": "https://feeds.feedburner.com/ign/games-all"
     }
   ]
 }
