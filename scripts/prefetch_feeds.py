@@ -202,7 +202,7 @@ def main(config_path, output_path):
             name = feed["name"]
             try:
                 fresh = future.result()
-            except (OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired) as error:
+            except (OSError, ValueError, LookupError, ET.ParseError, subprocess.TimeoutExpired) as error:
                 print(f"WARNING  {name}: {error}", file=sys.stderr)
                 continue
             print(f"{name}: {len(fresh)} fresh items")
